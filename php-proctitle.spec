@@ -1,20 +1,20 @@
 %define modname proctitle
-%define dirname %{modname}
 %define soname %{modname}.so
 %define inifile A92_%{modname}.ini
+%define _disable_ld_no_undefined 1
 
 Summary:	Allows setting the current process name on Linux and BSD
 Name:		php-%{modname}
 Version:	0.1.2
-Release:	2
+Release:	3
 Group:		Development/PHP
 License:	PHP License
 URL:		https://pecl.php.net/package/proctitle
 Source0:	http://pecl.php.net/get/%{modname}-%{version}.tgz
 Source1:	%{modname}.ini
+Patch0:		proctitle-0.1.2-php86.patch
 BuildRequires:	autoconf
 BuildRequires:	automake
-BuildRequires:	libtool-base
 BuildRequires:	slibtool
 BuildRequires:	make
 BuildRequires:	php-devel >= 3:5.2.1
@@ -29,6 +29,7 @@ in process list
 %prep
 
 %setup -q -n %{modname}-%{version}
+%patch 0 -p1
 [ "../package.xml" != "/" ] && mv ../package.xml .
 
 cp %{SOURCE1} %{inifile}
@@ -43,10 +44,10 @@ find -type f | grep -v ".gif" | grep -v ".png" | grep -v ".jpg" | xargs dos2unix
 %serverbuild
 
 phpize
-%configure2_5x --with-libdir=%{_lib} \
-    --enable-%{modname}=shared,%{_prefix} \
+%configure --with-libdir=%{_lib} \
+    --enable-%{modname}=shared,%{_prefix}
 
-%make
+%make_build LIBTOOL=slibtool
 mv modules/*.so .
 
 %install

@@ -1,0 +1,106 @@
+Build against PHP 8.6 and stop setproctitle() from overflowing
+the SAPI executable_location buffer.
+
+diff -ruN proctitle-0.1.2/proctitle.c proctitle-0.1.2.new/proctitle.c
+--- proctitle-0.1.2/proctitle.c	2012-05-11 10:49:30.000000000 +0200
++++ proctitle-0.1.2.new/proctitle.c	2026-12-01 14:56:02.498641852 +0100
+@@ -32,29 +32,31 @@
+ #endif
+ 
+ #include "php_proctitle.h"
++#include "ext/standard/info.h"
+ 
+ static char *argv0 = NULL;
+ #define MAX_TITLE_LENGTH        128
+ 
+ #ifndef PHP_SYSTEM_PROVIDES_SETPROCTITLE
+-static void setproctitle(char *title, int tlen)
++static void setproctitle(char *title, size_t tlen)
+ {
+-	char    buffer[MAX_TITLE_LENGTH];
++	size_t avail;
+ 
+-	if(!argv0) {
++	if (!argv0) {
+ 		return; /* no point running all this if we got no argv0 */
+ 	}
+ 
+-	/* space padding */
+-	memset(buffer, 0x20, MAX_TITLE_LENGTH);
+-	buffer[MAX_TITLE_LENGTH-1] = '\0';
+-
+-	/* title too long => truncate */
+-	if (tlen >= (MAX_TITLE_LENGTH-1)) tlen = (MAX_TITLE_LENGTH-1);
+-
+-	memcpy(buffer, title, tlen);
+-
+-	snprintf(argv0, MAX_TITLE_LENGTH, "%s", buffer);
++	/* executable_location is a private copy of the SAPI path, not the
++	 * process argv buffer. Writing MAX_TITLE_LENGTH bytes into it
++	 * overflows the allocation and aborts at request shutdown. */
++	avail = strlen(argv0);
++	if (tlen > avail)
++		tlen = avail;
++	if (tlen > 0)
++		memcpy(argv0, title, tlen);
++	if (tlen < avail)
++		memset(argv0 + tlen, ' ', avail - tlen);
++	argv0[avail] = '\0';
+ }
+ 
+ PHP_MINIT_FUNCTION(proctitle)
+@@ -65,6 +67,7 @@
+ 
+ 	if( symbol )
+ 		argv0 = symbol->executable_location;
++	return SUCCESS;
+ }
+ #endif
+ 
+@@ -74,9 +77,9 @@
+ PHP_FUNCTION(setproctitle)
+ {
+ 	char    *title;
+-	long    tlen;
++	size_t  tlen;
+ 
+-	if(zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "s",&title,
++	if(zend_parse_parameters(ZEND_NUM_ARGS(), "s",&title,
+ 			&tlen) == FAILURE) {
+ 		RETURN_NULL();
+ 	}
+@@ -97,9 +100,9 @@
+ PHP_FUNCTION(setthreadtitle)
+ {
+ 	char *title;
+-	int title_len;
++	size_t title_len;
+ 
+-	if (zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "s", &title, &title_len) == FAILURE) {
++	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s", &title, &title_len) == FAILURE) {
+ 		return;
+ 	}
+ 	if (0 == prctl(PR_SET_NAME, title, 0, 0, 0)) {
+@@ -116,10 +119,20 @@
+  *
+  * Every user visible function must have an entry in proctitle_functions[].
+  */
++ZEND_BEGIN_ARG_INFO_EX(arginfo_setproctitle, 0, 0, 1)
++	ZEND_ARG_INFO(0, title)
++ZEND_END_ARG_INFO()
++
++#if HAVE_PRCTL
++ZEND_BEGIN_ARG_INFO_EX(arginfo_setthreadtitle, 0, 0, 1)
++	ZEND_ARG_INFO(0, title)
++ZEND_END_ARG_INFO()
++#endif
++
+ static zend_function_entry proctitle_functions[] = {
+-	PHP_FE(setproctitle,	NULL)
++	PHP_FE(setproctitle, arginfo_setproctitle)
+ #if HAVE_PRCTL
+-	PHP_FE(setthreadtitle,	NULL)
++	PHP_FE(setthreadtitle, arginfo_setthreadtitle)
+ #endif
+ 	{NULL, NULL, NULL}	/* Must be the last line in proctitle_functions[] */
+ };
